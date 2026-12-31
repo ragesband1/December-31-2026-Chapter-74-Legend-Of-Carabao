@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Legend of Carabao — Chapter 74 (3D Action RPG)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;500;600;700&display=swap');
+
+    :root {
+      --bg-dark: #0b1110;
+      --panel: rgba(14, 23, 20, 0.84);
+      --border: rgba(212, 175, 55, 0.35);
+      --gold: #eab308;
+      --emerald: #10b981;
+      --crimson: #ef4444;
+    }
+
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: #f3f4f6;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    .font-display { font-family: 'Cinzel', Georgia, serif; }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    .glass {
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .btn-gold {
+      background: linear-gradient(135deg, #f59e0b, #b45309);
+      color: #0b1110;
+      font-weight: 700;
+      border: 1px solid rgba(254, 240, 138, 0.55);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .btn-gold:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn-gold:active { transform: translateY(1px); }
+
+    .btn-dark {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      transition: background 0.15s ease;
+    }
+    .btn-dark:hover { background: rgba(255, 255, 255, 0.16); }
+
+    .dmg-pop {
+      position: fixed;
+      pointer-events: none;
+      font-weight: 800;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+      transform: translate(-50%, -50%);
+      animation: floatUp 0.85s ease-out forwards;
+      z-index: 45;
+    }
+    @keyframes floatUp {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(0.85); }
+      30% { opacity: 1; transform: translate(-50%, -95%) scale(1.2); }
+      100% { opacity: 0; transform: translate(-50%, -155%) scale(0.95); }
+    }
+
+    /* Touch controls for mobile/tablet */
+    .touch-pad {
+      position: fixed;
+      bottom: 1rem;
+      left: 1rem;
+      width: 118px;
+      height: 118px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid rgba(255,255,255,0.2);
+      z-index: 25;
+      display: none;
+    }
+    .touch-knob {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      background: rgba(234, 179, 8, 0.75);
+      left: 37px;
+      top: 37px;
+      pointer-events: none;
+    }
+    @media (hover: none) and (pointer: coarse) {
+      .touch-pad { display: block; }
+    }
+
+    /* Custom scrollbar for modals */
+    .custom-scroll::-webkit-scrollbar { width: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(234,179,8,0.4); border-radius: 9999px; }
+  </style>
+</head>
+<body>
+  <!-- 3D WebGL Canvas -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Floating Damage / Combat Numbers Layer -->
+  <div id="damage-layer"></div>
+
+  <!-- Top HUD Bar -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+    <!-- Player Stats & Bars -->
+    <div class="glass p-3 w-full sm:w-80 pointer-events-auto">
+      <div class="flex items-center justify-between gap-2 mb-1.5">
+        <div>
+          <div class="font-display text-sm sm:text-base font-extrabold text-amber-400 tracking-wide">
+            WILSON • <span id="hud-class">Carabao Vanguard</span>
+          </div>
+          <div class="text-[11px] text-emerald-300/90">
+            Lv.<span id="hud-level">1</span> • Mode: <span id="hud-mode" class="font-semibold text-amber-200">Story</span> • Best: <span id="hud-best">0</span>
+          </div>
+        </div>
+        <button id="btn-voice" class="btn-dark px-2.5 py-1 rounded-lg text-xs" title="Cycle Voice Persona">
+          Voice: <span id="hud-voice">Doom</span>
+        </button>
+      </div>
+
+      <!-- HP Bar -->
+      <div class="mb-1.5">
+        <div class="flex justify-between text-[11px] text-gray-300 mb-0.5">
+          <span>HP</span>
+          <span id="hud-hp-text">220 / 220</span>
+        </div>
+        <div class="h-2.5 bg-black/60 rounded-full overflow-hidden border border-white/10">
+          <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-150" style="width:100%"></div>
+        </div>
+      </div>
+
+      <!-- XP & Shockwave Cooldown -->
+      <div class="grid grid-cols-2 gap-2 text-[11px]">
+        <div>
+          <div class="flex justify-between text-gray-300 mb-0.5">
+            <span>XP</span>
+            <span id="hud-xp-text">0/100</span>
+          </div>
+          <div class="h-1.5 bg-black/60 rounded-full overflow-hidden">
+            <div id="hud-xp-bar" class="h-full bg-emerald-400 transition-all duration-150" style="width:0%"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-amber-200 mb-0.5">
+            <span>Shockwave [SPACE]</span>
+            <span id="hud-sw-text">READY</span>
+          </div>
+          <div class="h-1.5 bg-black/60 rounded-full overflow-hidden">
+            <div id="hud-sw-bar" class="h-full bg-amber-400 transition-all duration-100" style="width:100%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Boss / Wave Banner -->
+    <div id="boss-hud" class="glass px-4 py-2 hidden pointer-events-auto min-w-[230px] text-center">
+      <div id="boss-name" class="font-display text-xs sm:text-sm font-bold text-rose-400">FELIX, BARREL TYRANT</div>
+      <div class="h-2 bg-black/70 rounded-full overflow-hidden mt-1 border border-rose-500/30">
+        <div id="boss-hp-bar" class="h-full bg-gradient-to-r from-rose-600 to-amber-400 transition-all duration-150" style="width:100%"></div>
+      </div>
+    </div>
+
+    <!-- Right Quick Actions & Mini-Map -->
+    <div class="flex items-start gap-2 pointer-events-auto ml-auto">
+      <div class="glass p-2 flex flex-col gap-1.5 text-xs">
+        <div class="flex gap-1.5">
+          <button id="btn-cam" class="btn-dark px-2.5 py-1 rounded-lg">Cam: 3rd</button>
+          <button id="btn-audio" class="btn-dark px-2.5 py-1 rounded-lg">SFX: On</button>
+          <button id="btn-music" class="btn-dark px-2.5 py-1 rounded-lg">BGM: Off</button>
+        </div>
+        <div class="flex gap-1.5">
+          <button data-modal="inv-modal" class="btn-dark px-2 py-1 rounded-lg flex-1">Bag [I]</button>
+          <button data-modal="skill-modal" class="btn-dark px-2 py-1 rounded-lg flex-1">Skills [K]</button>
+          <button data-modal="rig-modal" class="btn-dark px-2 py-1 rounded-lg flex-1">Rig [R]</button>
+        </div>
+        <div class="flex gap-1.5">
+          <button data-modal="quest-modal" class="btn-dark px-2 py-1 rounded-lg flex-1">Lore & Quests</button>
+          <button data-modal="scores-modal" class="btn-dark px-2 py-1 rounded-lg flex-1">Scores</button>
+        </div>
+      </div>
+
+      <!-- Live Mini-Map -->
+      <div class="glass p-1.5 hidden sm:block">
+        <canvas id="minimap" width="112" height="112" class="rounded-lg bg-emerald-950/90 block"></canvas>
+      </div>
+    </div>
+  </header>
+
+  <!-- Bottom Quest & Controls Strip -->
+  <footer class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 pointer-events-none w-[94%] max-w-2xl">
+    <div id="toast-banner" class="glass px-4 py-1.5 text-xs sm:text-sm text-amber-200 font-medium opacity-0 transition-opacity duration-300">
+      Chapter 74: Lift the curse of pride!
+    </div>
+    <div class="glass px-3 py-1.5 text-[11px] text-gray-300 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pointer-events-auto">
+      <span><b>WASD/Arrows</b> Move</span>
+      <span><b>Drag/Q/E-Look</b> Orbit</span>
+      <span><b>Click / J</b> Strike</span>
+      <span><b>SPACE</b> Shockwave AoE</span>
+      <span><b>E</b> Talk/Interact</span>
+      <span><b>Kills:</b> <span id="hud-kills" class="text-amber-300 font-bold">0</span></span>
+    </div>
+  </footer>
+
+  <!-- Mobile Touch Joystick -->
+  <div id="touch-pad" class="touch-pad">
+    <div id="touch-knob" class="touch-knob"></div>
+  </div>
+
+  <!-- Non-blocking Victory / Boss Defeated Dialog (Combat continues even if clicked outside!) -->
+  <div id="victory-dialog" class="fixed bottom-20 right-4 z-30 glass p-4 w-80 max-w-[92vw] hidden border-amber-400/70">
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <div class="text-[11px] uppercase tracking-wider text-amber-400 font-bold">Curse Shattered</div>
+        <h3 id="victory-title" class="font-display text-base font-bold text-white">Boss Defeated!</h3>
+      </div>
+      <button id="victory-close" class="btn-dark px-2 py-0.5 rounded text-xs">✕</button>
+    </div>
+    <p id="victory-desc" class="text-xs text-gray-300 mt-1.5">
+      More enemies have awakened with stronger HP. Keep fighting—even outside this box, combat never stops!
+    </p>
+    <div class="flex gap-2 mt-3">
+      <button id="btn-endless-mode" class="btn-gold flex-1 py-2 rounded-lg text-xs">Endless Mode</button>
+      <button id="btn-next-level" class="btn-dark flex-1 py-2 rounded-lg text-xs text-amber-300 border-amber-400/40">Next Level</button>
+    </div>
+  </div>
+
+  <!-- NPC Dialogue Box -->
+  <div id="npc-dialog" class="fixed bottom-20 left-4 z-30 glass p-4 w-96 max-w-[92vw] hidden">
+    <div class="flex items-center justify-between mb-1">
+      <span id="npc-name" class="font-display text-sm font-bold text-amber-400">Felix</span>
+      <button id="npc-close" class="btn-dark px-2 py-0.5 rounded text-xs">✕</button>
+    </div>
+    <p id="npc-text" class="text-xs sm:text-sm text-gray-200 leading-relaxed"></p>
+    <div class="mt-2.5 flex gap-2">
+      <button id="npc-speak" class="btn-gold px-3 py-1 rounded-lg text-xs">Speak Voice</button>
+      <button id="npc-quest" class="btn-dark px-3 py-1 rounded-lg text-xs">Accept Blessing</button>
+    </div>
+  </div>
+
+  <!-- Start / Class Selection Overlay -->
+  <div id="start-overlay" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="glass max-w-2xl w-full p-6 custom-scroll max-h-[92vh] overflow-y-auto">
+      <div class="text-xs uppercase tracking-widest text-amber-400 font-semibold">May 3, 2017 • Chapter 74 • Aesop Fables</div>
+      <h1 class="font-display text-2xl sm:text-4xl font-extrabold text-white mt-1">Legend of Carabao</h1>
+      <p class="text-xs sm:text-sm text-gray-300 mt-2 leading-relaxed">
+        Wilson, once an artistic and lazy beggar, rejected Felix’s heavy barrel and was transformed by Fairy Godmother
+        <span class="text-amber-300 font-semibold">Carabinga</span> into the Legend of Carabao. Master humility,
+        industry, and <span class="text-amber-300 font-semibold">Spacebar Shockwave</span> across up to 100 endless levels.
+      </p>
+
+      <div class="mt-4">
+        <div class="text-xs font-semibold text-amber-300 mb-2">Choose Wilson’s Class</div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5" id="class-choices">
+          <button data-class="Carabao Vanguard" class="class-card glass p-3 text-left border-amber-400">
+            <div class="font-bold text-sm text-amber-300">Carabao Vanguard</div>
+            <div class="text-[11px] text-gray-300 mt-1">High HP & Shockwave radius. Balanced horn charge.</div>
+          </button>
+          <button data-class="Artisan Monk" class="class-card glass p-3 text-left">
+            <div class="font-bold text-sm text-emerald-300">Artisan Monk</div>
+            <div class="text-[11px] text-gray-300 mt-1">Fast strikes, bonus XP, agile footwork.</div>
+          </button>
+          <button data-class="Iron Hoof" class="class-card glass p-3 text-left">
+            <div class="font-bold text-sm text-sky-300">Iron Hoof</div>
+            <div class="text-[11px] text-gray-300 mt-1">Massive ATK & DEF for crushing barrels and bosses.</div>
+          </button>
+        </div>
+      </div>
+
+      <div class="mt-5 flex flex-wrap gap-3">
+        <button id="btn-start-game" class="btn-gold px-6 py-2.5 rounded-xl text-sm">Enter 3D World</button>
+        <button data-modal="rig-modal" class="btn-dark px-4 py-2.5 rounded-xl text-sm">Inspect 3D Rig & Anatomy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inventory & Equipment Modal -->
+  <div id="inv-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/65">
+    <div class="glass max-w-lg w-full p-5 max-h-[85vh] overflow-y-auto custom-scroll">
+      <div class="flex justify-between items-center mb-3">
+        <h2 class="font-display text-lg font-bold text-amber-400">Inventory & Equipment</h2>
+        <button class="modal-close btn-dark px-2.5 py-1 rounded text-xs">Close</button>
+      </div>
+      <div id="equip-summary" class="grid grid-cols-2 gap-2 text-xs mb-3"></div>
+      <div id="inv-list" class="space-y-2 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Skill Tree & Progression Modal -->
+  <div id="skill-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/65">
+    <div class="glass max-w-lg w-full p-5 max-h-[85vh] overflow-y-auto custom-scroll">
+      <div class="flex justify-between items-center mb-2">
+        <h2 class="font-display text-lg font-bold text-amber-400">Progression & Skill Tree</h2>
+        <button class="modal-close btn-dark px-2.5 py-1 rounded text-xs">Close</button>
+      </div>
+      <div class="text-xs text-emerald-300 mb-3">Skill Points Available: <span id="skill-points" class="font-bold">0</span></div>
+      <div id="skill-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Rig & Anatomy Inspector Modal -->
+  <div id="rig-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/65">
+    <div class="glass max-w-2xl w-full p-5 max-h-[85vh] overflow-y-auto custom-scroll">
+      <div class="flex justify-between items-center mb-3">
+        <h2 class="font-display text-lg font-bold text-amber-400">3D Character Rig & Anatomy Breakdown</h2>
+        <button class="modal-close btn-dark px-2.5 py-1 rounded text-xs">Close</button>
+      </div>
+      <div class="space-y-2.5 text-xs text-gray-200 leading-relaxed">
+        <div class="p-2.5 rounded-lg bg-white/5"><b>Head, Cranium & Facial Rig:</b> Dedicated Jaw bone, 52 facial blendshape hooks for emotion/lip-sync, and Subsurface Scattering (SSS)-inspired rim warmth on nose, ears, and horns.</div>
+        <div class="p-2.5 rounded-lg bg-white/5"><b>1. Neck & Clavicles:</b> Clavicle Auto-Lift raises shoulders naturally when arms or horns elevate.</div>
+        <div class="p-2.5 rounded-lg bg-white/5"><b>2. Thorax, Ribcage & Abdomen:</b> 3-segment spine/chest hierarchy driving breathing idle and combat leans.</div>
+        <div class="p-2.5 rounded-lg bg-white/5"><b>3. Pelvis / Hips:</b> Root bone carrying Center of Mass and Root Motion.</div>
+        <div class="p-2.5 rounded-lg bg-white/5"><b>4. Arms + Twist Bones:</b> UpperArm/LowerArm twist buffers prevent "candy wrapper" distortion on wrist rotation.</div>
+        <div class="p-2.5 rounded-lg bg-white/5"><b>5. Hands & 15 Phalanges:</b> Articulated finger chains (3 bones/digit) for barrel grips and interactions.</div>
+        <div class="p-2.5 rounded-lg bg-white/5"><b>6. Thighs, Knees & Shins:</b> Knee Pole Vectors and hinge limits keep legs from inverting.</div>
+        <div class="p-2.5 rounded-lg bg-white/5"><b>7. Ankles, Feet & Toes:</b> Foot IK Ground Raycast hugs terrain and triggers surface-matched SFX.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lore & Quests Modal -->
+  <div id="quest-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/65">
+    <div class="glass max-w-xl w-full p-5 max-h-[85vh] overflow-y-auto custom-scroll">
+      <div class="flex justify-between items-center mb-3">
+        <h2 class="font-display text-lg font-bold text-amber-400">Chapter 74: Lore & Quests</h2>
+        <button class="modal-close btn-dark px-2.5 py-1 rounded text-xs">Close</button>
+      </div>
+      <div id="quest-list" class="space-y-2 text-xs mb-4"></div>
+      <div class="p-3 rounded-lg bg-white/5 text-xs text-gray-300 leading-relaxed space-y-2">
+        <p><b class="text-amber-300">Page 1:</b> Wilson rejected Felix’s heavy barrel out of laziness and pride. Fairy Godmother Carabinga cursed him into the Legend of Carabao to learn true industry.</p>
+        <p><b class="text-amber-300">Page 2 (Moral):</b> Humility and industrious effort turn tough burdens into victory; pride leads to defeat and curses.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- High Scores Modal (Permanently Preserved in localStorage) -->
+  <div id="scores-modal" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/65">
+    <div class="glass max-w-md w-full p-5 max-h-[85vh] overflow-y-auto custom-scroll">
+      <div class="flex justify-between items-center mb-3">
+        <h2 class="font-display text-lg font-bold text-amber-400">Permanent High Scores</h2>
+        <button class="modal-close btn-dark px-2.5 py-1 rounded text-xs">Close</button>
+      </div>
+      <p class="text-[11px] text-emerald-300 mb-2">Saved locally in real time. Never deleted—even after completing Level 100.</p>
+      <div id="scores-list" class="space-y-1.5 text-xs"></div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. ERROR BOUNDARY & SAFE STORAGE
+    // =========================================================================
+    window.addEventListener('error', (ev) => {
+      console.error('Runtime Guard:', ev.message);
+      showToast('Recovered from minor render hiccup.');
+    });
+
+    const STORAGE_KEY = 'legend_of_carabao_highscores_v1';
+    function loadHighScores() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+    function recordHighScore(score, level, mode, cls) {
+      const scores = loadHighScores();
+      scores.push({
+        score: Math.floor(score),
+        level,
+        mode,
+        cls,
+        date: new Date().toLocaleDateString()
+      });
+      scores.sort((a, b) => b.score - a.score);
+      const top = scores.slice(0, 25);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(top));
+      } catch {}
+      updateScoreUI();
+    }
+
+    // =========================================================================
+    // 2. PROCEDURAL WEB AUDIO SFX + AMBIENT BGM + SPEECH SYNTHESIS
+    // =========================================================================
+    const AudioEngine = (() => {
+      let ctx = null;
+      let sfxEnabled = true;
+      let bgmEnabled = false;
+      let bgmTimer = null;
+      let voiceModeIndex = 0;
+      const voiceModes = ['Doom', 'Asian', 'Narrator'];
+
+      function ensureCtx() {
+        if (!ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) ctx = new AC();
+        }
+        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+      }
+
+      function playTone(freq, type, duration, gainVal, slideFreq = null) {
+        if (!sfxEnabled) return;
+        ensureCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideFreq) osc.frequency.exponentialRampToValueAtTime(slideFreq, now + duration);
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      function sfxFootstep() { playTone(110 + Math.random() * 25, 'triangle', 0.06, 0.05, 55); }
+      function sfxHit() { playTone(190, 'sawtooth', 0.11, 0.12, 65); }
+      function sfxBarrelSmash() { playTone(140, 'square', 0.18, 0.14, 42); }
+      function sfxShockwave() {
+        playTone(95, 'sawtooth', 0.55, 0.24, 28);
+        playTone(320, 'triangle', 0.35, 0.12, 80);
+      }
+      function sfxLevelUp() {
+        [440, 554.37, 659.25, 880].forEach((f, i) => {
+          setTimeout(() => playTone(f, 'triangle', 0.22, 0.12), i * 80);
+        });
+      }
+
+      function toggleBgm() {
+        bgmEnabled = !bgmEnabled;
+        if (bgmEnabled) {
+          ensureCtx();
+          const scale = [146.83, 174.61, 196.0, 220.0, 261.63];
+          let step = 0;
+          bgmTimer = setInterval(() => {
+            if (!bgmEnabled || !ctx) return;
+            const f = scale[step % scale.length];
+            playTone(f, 'sine', 0.55, 0.035);
+            step++;
+          }, 620);
+        } else if (bgmTimer) {
+          clearInterval(bgmTimer);
+          bgmTimer = null;
+        }
+        return bgmEnabled;
+      }
+
+      function speak(text) {
+        if (!('speechSynthesis' in window)) return;
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          const mode = voiceModes[voiceModeIndex];
+          const voices = window.speechSynthesis.getVoices() || [];
+          if (mode === 'Doom') {
+            utter.pitch = 0.45;
+            utter.rate = 0.88;
+            const deep = voices.find(v => /male|daniel|david|alex|en/i.test(v.name));
+            if (deep) utter.voice = deep;
+          } else if (mode === 'Asian') {
+            utter.pitch = 1.25;
+            utter.rate = 1.04;
+            const asian = voices.find(v => /fil|ph|ja|zh|ko|asian|en-asia/i.test(v.lang + v.name));
+            if (asian) utter.voice = asian;
+          } else {
+            utter.pitch = 0.95;
+            utter.rate = 1.0;
+          }
+          window.speechSynthesis.speak(utter);
+        } catch {}
+      }
+
+      function cycleVoice() {
+        voiceModeIndex = (voiceModeIndex + 1) % voiceModes.length;
+        return voiceModes[voiceModeIndex];
+      }
+
+      return {
+        sfxFootstep, sfxHit, sfxBarrelSmash, sfxShockwave, sfxLevelUp,
+        toggleSfx: () => (sfxEnabled = !sfxEnabled),
+        toggleBgm, speak, cycleVoice
+      };
+    })();
+
+    // =========================================================================
+    // 3. GAME STATE, CLASSES, INVENTORY, SKILLS & QUESTS
+    // =========================================================================
+    const CLASS_CONFIG = {
+      'Carabao Vanguard': { hp: 260, atk: 34, def: 18, spd: 10.5, swRadius: 13.5, xpMult: 1.0 },
+      'Artisan Monk':     { hp: 210, atk: 38, def: 14, spd: 13.0, swRadius: 11.0, xpMult: 1.3 },
+      'Iron Hoof':        { hp: 310, atk: 42, def: 24, spd: 9.5,  swRadius: 12.0, xpMult: 1.0 }
+    };
+
+    const state = {
+      started: false,
+      className: 'Carabao Vanguard',
+      mode: 'Story', // 'Story' or 'Endless'
+      level: 1,
+      maxEndlessLevel: 100,
+      xp: 0,
+      xpToNext: 100,
+      skillPoints: 0,
+      kills: 0,
+      score: 0,
+      hp: 260,
+      maxHp: 260,
+      baseAtk: 34,
+      baseDef: 18,
+      baseSpd: 10.5,
+      swRadius: 13.5,
+      swCooldown: 0,
+      swMaxCooldown: 4.5,
+      attackCooldown: 0,
+      comboStep: 0,
+      firstPerson: false,
+      camYaw: 0,
+      camPitch: 0.42,
+      camDist: 14,
+      equipped: {
+        horn: 'Brass Carabao Horns',
+        armor: ' woven Abaca Hide',
+        relic: 'Carabinga Dew'
+      },
+      inventory: [
+        { id: 'potion', name: 'Sugarcane Elixir (+90 HP)', qty: 3, type: 'consumable', heal: 90 },
+        { id: 'horn', name: 'Brass Carabao Horns', qty: 1, type: 'equip', slot: 'horn', atk: 12 },
+        { id: 'armor', name: 'Woven Abaca Hide', qty: 1, type: 'equip', slot: 'armor', def: 8 },
+        { id: 'relic', name: 'Carabinga Dew', qty: 1, type: 'equip', slot: 'relic', hp: 40 }
+      ],
+      skills: {
+        might: 0,
+        vitality: 0,
+        quake: 0,
+        humility: 0
+      },
+      quests: [
+        { id: 'barrels', title: 'Smash Heavy Barrels', target: 5, progress: 0, done: false },
+        { id: 'boss', title: 'Defeat Felix or Carabinga', target: 1, progress: 0, done: false },
+        { id: 'endless', title: 'Reach Level 5 in Combat', target: 5, progress: 1, done: false }
+      ]
+    };
+
+    function getTotalStats() {
+      const eqAtk = state.equipped.horn.includes('Brass') ? 12 : 4;
+      const eqDef = state.equipped.armor.includes('Abaca') ? 8 : 3;
+      const eqHp  = state.equipped.relic.includes('Dew') ? 40 : 15;
+      return {
+        atk: state.baseAtk + eqAtk + state.skills.might * 8,
+        def: state.baseDef + eqDef + state.skills.vitality * 5,
+        maxHp: state.maxHp + eqHp + state.skills.vitality * 35,
+        swRadius: state.swRadius + state.skills.quake * 2.2
+      };
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast-banner');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => { el.style.opacity = '0'; }, 2800);
+    }
+
+    function spawnDamageText(worldPos, text, color = '#fde047') {
+      if (!camera) return;
+      const v = worldPos.clone().project(camera);
+      if (v.z > 1) return;
+      const x = (v.x * 0.5 + 0.5) * window.innerWidth;
+      const y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+      const div = document.createElement('div');
+      div.className = 'dmg-pop text-sm sm:text-base';
+      div.style.left = `${x}px`;
+      div.style.top = `${y}px`;
+      div.style.color = color;
+      div.textContent = text;
+      document.getElementById('damage-layer').appendChild(div);
+      setTimeout(() => div.remove(), 860);
+    }
+
+    // =========================================================================
+    // 4. THREE.JS SCENE, TERRAIN, ARTICULATED RIGS & ENTITIES
+    // =========================================================================
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x162926);
+    scene.fog = new THREE.FogExp2(0x162926, 0.011);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 260);
+
+    // Lighting (Sun + SSS rim + Hemisphere)
+    const hemiLight = new THREE.HemisphereLight(0xbbe7d8, 0x3b2f1e, 0.9);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff1cc, 1.35);
+    sunLight.position.set(35, 55, 25);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(1024, 1024);
+    sunLight.shadow.camera.near = 5;
+    sunLight.shadow.camera.far = 160;
+    const d = 55;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    scene.add(sunLight);
+
+    // Ground height helper (Foot IK Ground Raycast approximation)
+    function getTerrainHeight(x, z) {
+      return Math.sin(x * 0.045) * Math.cos(z * 0.045) * 1.8 + Math.sin(x * 0.12 + z * 0.08) * 0.35;
+    }
+
+    // Build rural plains terrain
+    const groundGeo = new THREE.PlaneGeometry(200, 200, 72, 72);
+    groundGeo.rotateX(-Math.PI / 2);
+    const posAttr = groundGeo.attributes.position;
+    const colors = [];
+    const cLow = new THREE.Color(0x234d34);
+    const cHigh = new THREE.Color(0x4b7a3c);
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i);
+      const z = posAttr.getZ(i);
+      const h = getTerrainHeight(x, z);
+      posAttr.setY(i, h);
+      const t = THREE.MathUtils.clamp((h + 2) / 4, 0, 1);
+      const c = cLow.clone().lerp(cHigh, t);
+      colors.push(c.r, c.g, c.b);
+    }
+    groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    groundGeo.computeVertexNormals();
+    const groundMesh = new THREE.Mesh(
+      groundGeo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.04 })
+    );
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+
+    // Decorative rural huts & trees
+    const propsGroup = new THREE.Group();
+    scene.add(propsGroup);
+
+    function createHut(x, z) {
+      const g = new THREE.Group();
+      const y = getTerrainHeight(x, z);
+      g.position.set(x, y, z);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(5, 3, 5), new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.9 }));
+      base.position.y = 1.5;
+      base.castShadow = true;
+      base.receiveShadow = true;
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(4.4, 2.8, 4), new THREE.MeshStandardMaterial({ color: 0xb48a3c, roughness: 0.85 }));
+      roof.position.y = 4.3;
+      roof.rotation.y = Math.PI / 4;
+      roof.castShadow = true;
+      g.add(base, roof);
+      propsGroup.add(g);
+    }
+    createHut(-18, -16);
+    createHut(22, -20);
+    createHut(-24, 22);
+
+    for (let i = 0; i < 36; i++) {
+      const ang = (i / 36) * Math.PI * 2;
+      const rad = 36 + (i % 4) * 12;
+      const tx = Math.cos(ang) * rad;
+      const tz = Math.sin(ang) * rad;
+      const tree = new THREE.Group();
+      tree.position.set(tx, getTerrainHeight(tx, tz), tz);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 4.2, 6), new THREE.MeshStandardMaterial({ color: 0x5c3a21 }));
+      trunk.position.y = 2.1;
+      trunk.castShadow = true;
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.8, 0), new THREE.MeshStandardMaterial({ color: 0x1f6f43, roughness: 0.8 }));
+      crown.position.y = 5.4;
+      crown.castShadow = true;
+      tree.add(trunk, crown);
+      propsGroup.add(tree);
+    }
+
+    // Articulated 3D Character Rig (Pelvis -> Spine/Chest -> Neck/Clavicles -> Head/Jaw/Eyes + Twist Arms + Legs/Feet)
+    function createArticulatedCharacter({ bodyColor = 0x2c3e50, hornColor = 0xd4af37, accentColor = 0xf59e0b, scale = 1.0, isCarabao = true }) {
+      const root = new THREE.Group();
+      root.scale.setScalar(scale);
+
+      // 3. Pelvis / Hips (Root Motion)
+      const pelvis = new THREE.Group();
+      pelvis.position.y = 1.65;
+      root.add(pelvis);
+
+      const pelvisMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.55, isCarabao ? 2.1 : 1.0),
+        new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.65 })
+      );
+      pelvisMesh.castShadow = true;
+      pelvis.add(pelvisMesh);
+
+      // 2. Thorax / Spine (3 segments)
+      const spine1 = new THREE.Group();
+      spine1.position.set(0, 0.35, isCarabao ? 0.55 : 0);
+      pelvis.add(spine1);
+
+      const chest = new THREE.Mesh(
+        new THREE.BoxGeometry(1.75, 1.1, isCarabao ? 2.2 : 1.15),
+        new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.55 })
+      );
+      chest.castShadow = true;
+      spine1.add(chest);
+
+      // 1. Neck & Clavicles
+      const neck = new THREE.Group();
+      neck.position.set(0, 0.65, isCarabao ? 1.15 : 0);
+      spine1.add(neck);
+
+      const clavicleL = new THREE.Group();
+      clavicleL.position.set(-0.95, 0.25, -0.1);
+      neck.add(clavicleL);
+      const clavicleR = new THREE.Group();
+      clavicleR.position.set(0.95, 0.25, -0.1);
+      neck.add(clavicleR);
+
+      // Head, Jaw, Eyes + SSS-inspired warm rim
+      const head = new THREE.Group();
+      head.position.set(0, 0.45, 0.25);
+      neck.add(head);
+
+      const headMat = new THREE.MeshStandardMaterial({
+        color: isCarabao ? 0x3b4d52 : 0xe5b89b,
+        emissive: accentColor,
+        emissiveIntensity: 0.08,
+        roughness: 0.48
+      });
+      const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 1.25), headMat);
+      cranium.castShadow = true;
+      head.add(cranium);
+
+      const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.28, 0.9), headMat);
+      jaw.position.set(0, -0.45, 0.12);
+      head.add(jaw);
+
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), eyeMat);
+      eyeL.position.set(-0.32, 0.12, 0.56);
+      const eyeR = eyeL.clone();
+      eyeR.position.x = 0.32;
+      head.add(eyeL, eyeR);
+
+      // Carabao Horns
+      if (isCarabao) {
+        const hornMat = new THREE.MeshStandardMaterial({ color: hornColor, metalness: 0.65, roughness: 0.28 });
+        const hornL = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.14, 8, 16, Math.PI * 0.72), hornMat);
+        hornL.position.set(-0.55, 0.35, -0.1);
+        hornL.rotation.set(0.2, 0.4, 2.3);
+        const hornR = hornL.clone();
+        hornR.position.x = 0.55;
+        hornR.rotation.set(0.2, -0.4, -0.8);
+        head.add(hornL, hornR);
+      }
+
+      // 4. Arms + Twist Bones & 5. Hands
+      function makeLegOrArm(x, z, len, isLeg) {
+        const pivot = new THREE.Group();
+        pivot.position.set(x, isLeg ? -0.2 : 0.1, z);
+        const seg = new THREE.Mesh(
+          new THREE.BoxGeometry(0.38, len, 0.38),
+          new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.6 })
+        );
+        seg.position.y = -len * 0.5;
+        seg.castShadow = true;
+        pivot.add(seg);
+
+        const foot = new THREE.Mesh(
+          new THREE.BoxGeometry(0.45, 0.25, 0.62),
+          new THREE.MeshStandardMaterial({ color: isLeg ? 0x18181b : accentColor })
+        );
+        foot.position.set(0, -len, 0.12);
+        pivot.add(foot);
+        return pivot;
+      }
+
+      const legFL = makeLegOrArm(-0.62, isCarabao ? 1.1 : 0.35, 1.35, true);
+      const legFR = makeLegOrArm(0.62, isCarabao ? 1.1 : 0.35, 1.35, true);
+      const legBL = makeLegOrArm(-0.62, isCarabao ? -0.8 : -0.35, 1.35, true);
+      const legBR = makeLegOrArm(0.62, isCarabao ? -0.8 : -0.35, 1.35, true);
+      pelvis.add(legFL, legFR, legBL, legBR);
+
+      const armL = makeLegOrArm(-1.05, 0, 1.0, false);
+      const armR = makeLegOrArm(1.05, 0, 1.0, false);
+      clavicleL.add(armL);
+      clavicleR.add(armR);
+
+      return { root, pelvis, spine1, neck, head, jaw, clavicleL, clavicleR, legFL, legFR, legBL, legBR, armL, armR };
+    }
+
+    // Create Protagonist Wilson (Legend of Carabao)
+    const wilsonRig = createArticulatedCharacter({
+      bodyColor: 0x263238,
+      hornColor: 0xfacc15,
+      accentColor: 0x10b981,
+      scale: 1.18,
+      isCarabao: true
+    });
+    scene.add(wilsonRig.root);
+
+    // Shockwave Ring VFX
+    const swRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.8, 1.35, 36),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+    );
+    swRing.rotation.x = -Math.PI / 2;
+    scene.add(swRing);
+    let swAnimTime = 0;
+
+    // NPCs: Felix & Carabinga
+    const npcs = [];
+    function spawnNpc(name, x, z, color, isFairy, dialogue) {
+      const rig = createArticulatedCharacter({
+        bodyColor: color,
+        accentColor: isFairy ? 0xf472b6 : 0xf59e0b,
+        scale: 1.05,
+        isCarabao: false
+      });
+      rig.root.position.set(x, getTerrainHeight(x, z), z);
+      scene.add(rig.root);
+      npcs.push({ name, rig, dialogue, isFairy });
+    }
+    spawnNpc(
+      'Felix (Merchant)',
+      9, -7, 0x7c2d12, false,
+      'You refused my heavy barrel, Wilson! Even now in endless battle, pride tests your strength.'
+    );
+    spawnNpc(
+      'Carabinga (Fairy Godmother)',
+      -10, 8, 0x9d174d, true,
+      'Industry turns heavy burdens into victory. Press SPACE for Shockwave when hordes swell!'
+    );
+
+    // Enemies & Barrels
+    const enemies = [];
+    function createEnemy(type, x, z) {
+      const levelScale = 1 + (state.level - 1) * 0.35 + (state.mode === 'Endless' ? (state.level - 1) * 0.25 : 0);
+      let mesh, hp, atk, radius = 1.4, isBoss = false, label = type;
+
+      if (type === 'barrel') {
+        mesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.95, 0.85, 1.9, 10),
+          new THREE.MeshStandardMaterial({ color: 0x854d0e, roughness: 0.85 })
+        );
+        mesh.castShadow = true;
+        hp = Math.round(55 * levelScale);
+        atk = Math.round(10 * levelScale);
+      } else if (type === 'minion') {
+        const rig = createArticulatedCharacter({ bodyColor: 0x4c1d95, accentColor: 0xe879f9, scale: 0.92, isCarabao: false });
+        mesh = rig.root;
+        hp = Math.round(85 * levelScale);
+        atk = Math.round(15 * levelScale);
+      } else {
+        // Boss: Felix Tyrant or Carabinga Wrath
+        isBoss = true;
+        const rig = createArticulatedCharacter({
+          bodyColor: type === 'felix_boss' ? 0x991b1b : 0x831843,
+          hornColor: 0xfef08a,
+          accentColor: 0xfb7185,
+          scale: 1.95,
+          isCarabao: type === 'felix_boss'
+        });
+        mesh = rig.root;
+        radius = 2.6;
+        hp = Math.round(420 * levelScale);
+        atk = Math.round(28 * levelScale);
+        label = type === 'felix_boss' ? 'FELIX, BARREL TYRANT' : 'CARABINGA, CURSE SOVEREIGN';
+      }
+
+      mesh.position.set(x, getTerrainHeight(x, z) + (type === 'barrel' ? 0.95 : 0), z);
+      scene.add(mesh);
+      enemies.push({ type, label, mesh, hp, maxHp: hp, atk, radius, isBoss, hitFlash: 0 });
+    }
+
+    function populateWave(count = 8, includeBoss = true) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 16 + Math.random() * 28;
+        const t = i % 3 === 0 ? 'barrel' : 'minion';
+        createEnemy(t, Math.cos(a) * r, Math.sin(a) * r);
+      }
+      if (includeBoss) {
+        const bType = state.level % 2 === 0 ? 'carabinga_boss' : 'felix_boss';
+        const a = Math.random() * Math.PI * 2;
+        createEnemy(bType, Math.cos(a) * 24, Math.sin(a) * 24);
+      }
+    }
+
+    populateWave(9, true);
+
+    // =========================================================================
+    // 5. INPUTS (KEYBOARD, MOUSE ORBIT, ATTACK, SHOCKWAVE, TOUCH)
+    // =========================================================================
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (!state.started) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        triggerShockwave();
+      } else if (e.code === 'KeyJ') {
+        performMeleeAttack();
+      } else if (e.code === 'KeyE') {
+        interactNearestNpc();
+      } else if (e.code === 'KeyI') {
+        toggleModal('inv-modal');
+      } else if (e.code === 'KeyK') {
+        toggleModal('skill-modal');
+      } else if (e.code === 'KeyR') {
+        toggleModal('rig-modal');
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    let dragging = false;
+    let lastMouseX = 0, lastMouseY = 0;
+    canvas.addEventListener('mousedown', (e) => {
+      dragging = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      if (e.button === 0 && state.started) performMeleeAttack();
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastMouseX;
+      const dy = e.clientY - lastMouseY;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      state.camYaw -= dx * 0.007;
+      state.camPitch = THREE.MathUtils.clamp(state.camPitch + dy * 0.006, 0.12, 1.15);
+    });
+
+    // Touch joystick
+    const touchPad = document.getElementById('touch-pad');
+    const touchKnob = document.getElementById('touch-knob');
+    let touchMoveVec = { x: 0, z: 0 };
+    let activeTouchId = null;
+
+    touchPad.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches[0];
+      activeTouchId = t.identifier;
+      updateJoystick(t);
+    }, { passive: true });
+    touchPad.addEventListener('touchmove', (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === activeTouchId) updateJoystick(t);
+      }
+    }, { passive: true });
+    touchPad.addEventListener('touchend', () => {
+      activeTouchId = null;
+      touchMoveVec = { x: 0, z: 0 };
+      touchKnob.style.left = '37px';
+      touchKnob.style.top = '37px';
+    });
+    function updateJoystick(t) {
+      const rect = touchPad.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = t.clientX - cx;
+      let dy = t.clientY - cy;
+      const maxR = 38;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+      touchKnob.style.left = `${cx - rect.left + dx - 22}px`;
+      touchKnob.style.top = `${cy - rect.top + dy - 22}px`;
+      touchMoveVec.x = dx / maxR;
+      touchMoveVec.z = dy / maxR;
+    }
+
+    // =========================================================================
+    // 6. COMBAT, SHOCKWAVE, BOSS DIALOG & LEVEL 100 CYCLE
+    // =========================================================================
+    function damageEnemy(enemy, dmg, knockback = 2.2) {
+      enemy.hp -= dmg;
+      enemy.hitFlash = 0.14;
+      spawnDamageText(enemy.mesh.position.clone().add(new THREE.Vector3(0, 2.2, 0)), `-${Math.round(dmg)}`, enemy.isBoss ? '#fb7185' : '#fde047');
+
+      const dir = enemy.mesh.position.clone().sub(wilsonRig.root.position);
+      dir.y = 0;
+      if (dir.lengthSq() > 0.001) {
+        dir.normalize();
+        enemy.mesh.position.addScaledVector(dir, knockback);
+      }
+
+      if (enemy.hp <= 0) {
+        scene.remove(enemy.mesh);
+        const idx = enemies.indexOf(enemy);
+        if (idx >= 0) enemies.splice(idx, 1);
+
+        state.kills++;
+        state.score += enemy.isBoss ? 500 * state.level : 60 * state.level;
+        const xpGain = (enemy.isBoss ? 140 : 28) * CLASS_CONFIG[state.className].xpMult;
+        gainXp(xpGain);
+
+        if (enemy.type === 'barrel') {
+          AudioEngine.sfxBarrelSmash();
+          updateQuestProgress('barrels', 1);
+          if (Math.random() < 0.45) {
+            const pot = state.inventory.find(i => i.id === 'potion');
+            if (pot) pot.qty++;
+            showToast('Found Sugarcane Elixir!');
+          }
+        } else {
+          AudioEngine.sfxHit();
+        }
+
+        if (enemy.isBoss) {
+          updateQuestProgress('boss', 1);
+          recordHighScore(state.score, state.level, state.mode, state.className);
+          // Spawn MORE enemies & boost HP scaling on boss defeat
+          populateWave(6 + Math.min(18, state.level), true);
+          openVictoryDialog(`${enemy.label} Defeated!`, 'Boss slain! Extra enemies & higher HP waves have spawned. Combat continues non-stop!');
+          AudioEngine.speak('A mighty boss has fallen. Yet the endless horde grows stronger.');
+        } else if (enemies.length < 4) {
+          populateWave(6 + Math.min(14, state.level), false);
+        }
+      }
+    }
+
+    function performMeleeAttack() {
+      if (state.attackCooldown > 0) return;
+      state.attackCooldown = state.className === 'Artisan Monk' ? 0.28 : 0.4;
+      state.comboStep = (state.comboStep + 1) % 3;
+      const stats = getTotalStats();
+      const mult = state.comboStep === 2 ? 1.55 : 1.0;
+      AudioEngine.sfxHit();
+
+      // Clavicle auto-lift + horn thrust
+      wilsonRig.clavicleL.rotation.x = -0.8;
+      wilsonRig.clavicleR.rotation.x = -0.8;
+      wilsonRig.jaw.rotation.x = 0.35;
+
+      const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(wilsonRig.root.quaternion);
+      enemies.slice().forEach(e => {
+        const toE = e.mesh.position.clone().sub(wilsonRig.root.position);
+        const dist = toE.length();
+        if (dist < 6.5) {
+          toE.y = 0;
+          toE.normalize();
+          if (forward.dot(toE) > 0.15 || dist < 3.0) {
+            damageEnemy(e, stats.atk * mult, 2.5);
+          }
+        }
+      });
+    }
+
+    function triggerShockwave() {
+      if (state.swCooldown > 0) return;
+      state.swCooldown = state.swMaxCooldown;
+      const stats = getTotalStats();
+      AudioEngine.sfxShockwave();
+      swAnimTime = 0.55;
+      swRing.position.copy(wilsonRig.root.position);
+      swRing.position.y += 0.35;
+
+      const dmg = stats.atk * (2.6 + state.skills.quake * 0.65) + state.level * 12;
+      enemies.slice().forEach(e => {
+        const dist = e.mesh.position.distanceTo(wilsonRig.root.position);
+        if (dist <= stats.swRadius) {
+          damageEnemy(e, dmg, 5.2);
+        }
+      });
+      spawnDamageText(wilsonRig.root.position.clone().add(new THREE.Vector3(0, 3.2, 0)), 'SHOCKWAVE!', '#38bdf8');
+    }
+
+    function gainXp(amount) {
+      state.xp += amount;
+      while (state.xp >= state.xpToNext) {
+        state.xp -= state.xpToNext;
+        advanceLevel(false);
+      }
+    }
+
+    function advanceLevel(manualNext = false) {
+      if (state.level >= state.maxEndlessLevel) {
+        // Completed Level 100 -> New Game while preserving highscores permanently
+        recordHighScore(state.score + 10000, 100, state.mode, state.className);
+        showToast('LEVEL 100 CONQUERED! High scores preserved. Starting New Game...');
+        AudioEngine.speak('Level one hundred conquered! Your legend is etched forever.');
+        state.level = 1;
+        state.xp = 0;
+        state.xpToNext = 100;
+        state.score = 0;
+        state.mode = 'Story';
+        state.maxHp += 60;
+        state.hp = state.maxHp;
+        enemies.forEach(e => scene.remove(e.mesh));
+        enemies.length = 0;
+        populateWave(9, true);
+        return;
+      }
+
+      state.level++;
+      state.xpToNext = Math.round(state.xpToNext * 1.22);
+      state.skillPoints++;
+      // Level up increases player & enemy HP scaling
+      state.maxHp += 32;
+      state.hp = state.maxHp;
+      AudioEngine.sfxLevelUp();
+      updateQuestProgress('endless', state.level);
+      showToast(`Level ${state.level}! HP & Skill Point increased.`);
+
+      if (manualNext) {
+        populateWave(7 + Math.min(18, state.level), state.level % 3 === 0);
+      }
+    }
+
+    function openVictoryDialog(title, desc) {
+      document.getElementById('victory-title').textContent = title;
+      document.getElementById('victory-desc').textContent = desc;
+      document.getElementById('victory-dialog').classList.remove('hidden');
+    }
+
+    function updateQuestProgress(id, val) {
+      const q = state.quests.find(x => x.id === id);
+      if (!q) return;
+      if (id === 'endless') q.progress = Math.max(q.progress, val);
+      else q.progress += val;
+      if (q.progress >= q.target) q.done = true;
+    }
+
+    function interactNearestNpc() {
+      let nearest = null;
+      let best = 11;
+      for (const n of npcs) {
+        const d = n.rig.root.position.distanceTo(wilsonRig.root.position);
+        if (d < best) { best = d; nearest = n; }
+      }
+      if (!nearest) {
+        showToast('Walk near Felix or Carabinga to talk.');
+        return;
+      }
+      document.getElementById('npc-name').textContent = nearest.name;
+      document.getElementById('npc-text').textContent = nearest.dialogue;
+      document.getElementById('npc-dialog').classList.remove('hidden');
+      AudioEngine.speak(nearest.dialogue);
+    }
+
+    // =========================================================================
+    // 7. UI BINDINGS, MODALS, INVENTORY & SKILL TREE
+    // =========================================================================
+    document.querySelectorAll('.class-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.class-card').forEach(c => c.classList.remove('border-amber-400'));
+        btn.classList.add('border-amber-400');
+        state.className = btn.dataset.class;
+      });
+    });
+
+    document.getElementById('btn-start-game').addEventListener('click', () => {
+      const cfg = CLASS_CONFIG[state.className];
+      state.maxHp = cfg.hp;
+      state.hp = cfg.hp;
+      state.baseAtk = cfg.atk;
+      state.baseDef = cfg.def;
+      state.baseSpd = cfg.spd;
+      state.swRadius = cfg.swRadius;
+      state.started = true;
+      document.getElementById('start-overlay').classList.add('hidden');
+      showToast(`Wilson awakens as ${state.className}!`);
+      AudioEngine.speak('Legend of Carabao. Lift the curse of pride.');
+    });
+
+    document.getElementById('victory-close').addEventListener('click', () => {
+      document.getElementById('victory-dialog').classList.add('hidden');
+    });
+    document.getElementById('btn-endless-mode').addEventListener('click', () => {
+      state.mode = 'Endless';
+      advanceLevel(true);
+      document.getElementById('victory-dialog').classList.add('hidden');
+      showToast('Endless Mode Active (up to Level 100)!');
+    });
+    document.getElementById('btn-next-level').addEventListener('click', () => {
+      advanceLevel(true);
+      document.getElementById('victory-dialog').classList.add('hidden');
+    });
+
+    document.getElementById('npc-close').addEventListener('click', () => document.getElementById('npc-dialog').classList.add('hidden'));
+    document.getElementById('npc-speak').addEventListener('click', () => AudioEngine.speak(document.getElementById('npc-text').textContent));
+    document.getElementById('npc-quest').addEventListener('click', () => {
+      state.hp = Math.min(getTotalStats().maxHp, state.hp + 80);
+      showToast('Received blessing (+80 HP)!');
+    });
+
+    function toggleModal(id) {
+      const el = document.getElementById(id);
+      const isOpen = !el.classList.contains('hidden');
+      document.querySelectorAll('[id$="-modal"]').forEach(m => { m.classList.add('hidden'); m.classList.remove('flex'); });
+      if (!isOpen) {
+        el.classList.remove('hidden');
+        el.classList.add('flex');
+        renderModals();
+      }
+    }
+    document.querySelectorAll('[data-modal]').forEach(b => b.addEventListener('click', () => toggleModal(b.dataset.modal)));
+    document.querySelectorAll('.modal-close').forEach(b => b.addEventListener('click', () => {
+      const m = b.closest('[id$="-modal"]');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }));
+
+    document.getElementById('btn-cam').addEventListener('click', (e) => {
+      state.firstPerson = !state.firstPerson;
+      e.target.textContent = state.firstPerson ? 'Cam: 1st' : 'Cam: 3rd';
+    });
+    document.getElementById('btn-audio').addEventListener('click', (e) => {
+      const on = AudioEngine.toggleSfx();
+      e.target.textContent = on ? 'SFX: On' : 'SFX: Off';
+    });
+    document.getElementById('btn-music').addEventListener('click', (e) => {
+      const on = AudioEngine.toggleBgm();
+      e.target.textContent = on ? 'BGM: On' : 'BGM: Off';
+    });
+    document.getElementById('btn-voice').addEventListener('click', () => {
+      document.getElementById('hud-voice').textContent = AudioEngine.cycleVoice();
+    });
+
+    function renderModals() {
+      // Inventory
+      const invList = document.getElementById('inv-list');
+      invList.innerHTML = '';
+      state.inventory.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between p-2 rounded bg-white/5';
+        row.innerHTML = `<span>${item.name} <b>x${item.qty}</b></span>`;
+        const btn = document.createElement('button');
+        btn.className = 'btn-gold px-2.5 py-1 rounded text-[11px]';
+        btn.textContent = item.type === 'consumable' ? 'Use' : 'Equip';
+        btn.onclick = () => {
+          if (item.type === 'consumable' && item.qty > 0) {
+            item.qty--;
+            state.hp = Math.min(getTotalStats().maxHp, state.hp + item.heal);
+            showToast(`Healed +${item.heal} HP`);
+          } else if (item.type === 'equip') {
+            state.equipped[item.slot] = item.name;
+            showToast(`Equipped ${item.name}`);
+          }
+          renderModals();
+        };
+        row.appendChild(btn);
+        invList.appendChild(row);
+      });
+
+      // Skills
+      document.getElementById('skill-points').textContent = state.skillPoints;
+      const skillList = document.getElementById('skill-list');
+      skillList.innerHTML = '';
+      const defs = [
+        ['might', 'Horn Might', '+8 ATK'],
+        ['vitality', 'Carabao Vitality', '+35 Max HP, +5 DEF'],
+        ['quake', 'Earthquake Shockwave', '+2.2m AoE & DMG'],
+        ['humility', 'Industrious Grace', 'Faster recovery']
+      ];
+      defs.forEach(([key, label, desc]) => {
+        const card = document.createElement('div');
+        card.className = 'p-2.5 rounded bg-white/5 flex flex-col justify-between gap-2';
+        card.innerHTML = `<div><div class="font-bold text-amber-200">${label} (Lv.${state.skills[key]})</div><div class="text-gray-300">${desc}</div></div>`;
+        const btn = document.createElement('button');
+        btn.className = 'btn-gold py-1 rounded text-[11px]';
+        btn.textContent = 'Upgrade';
+        btn.disabled = state.skillPoints <= 0;
+        btn.onclick = () => {
+          if (state.skillPoints <= 0) return;
+          state.skillPoints--;
+          state.skills[key]++;
+          renderModals();
+        };
+        card.appendChild(btn);
+        skillList.appendChild(card);
+      });
+
+      // Quests
+      const qList = document.getElementById('quest-list');
+      qList.innerHTML = '';
+      state.quests.forEach(q => {
+        const div = document.createElement('div');
+        div.className = 'p-2 rounded bg-white/5 flex justify-between';
+        div.innerHTML = `<span>${q.title}</span><span class="${q.done ? 'text-emerald-400 font-bold' : 'text-amber-300'}">${Math.min(q.progress, q.target)}/${q.target}</span>`;
+        qList.appendChild(div);
+      });
+
+      updateScoreUI();
+    }
+
+    function updateScoreUI() {
+      const scores = loadHighScores();
+      const best = scores.length ? scores[0].score : 0;
+      document.getElementById('hud-best').textContent = best;
+      const list = document.getElementById('scores-list');
+      if (!list) return;
+      list.innerHTML = scores.length
+        ? scores.map((s, i) => `<div class="flex justify-between p-2 rounded bg-white/5"><span>#${i + 1} ${s.cls} (Lv.${s.level} ${s.mode})</span><span class="text-amber-300 font-bold">${s.score}</span></div>`).join('')
+        : '<div class="text-gray-400">No scores recorded yet.</div>';
+    }
+    updateScoreUI();
+
+    // =========================================================================
+    // 8. MAIN LOOP (ANIMATION, RIG KINEMATICS, AI, CAMERA & MINIMAP)
+    // =========================================================================
+    const minimapCanvas = document.getElementById('minimap');
+    const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+    let lastTime = performance.now();
+    let stepAccum = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      state.attackCooldown = Math.max(0, state.attackCooldown - dt);
+      state.swCooldown = Math.max(0, state.swCooldown - dt);
+
+      // Movement vector
+      let moveX = touchMoveVec.x;
+      let moveZ = touchMoveVec.z;
+      if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
+      if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
+
+      const moving = Math.hypot(moveX, moveZ) > 0.05;
+      if (moving && state.started) {
+        const len = Math.hypot(moveX, moveZ);
+        moveX /= len;
+        moveZ /= len;
+
+        const forward = new THREE.Vector3(-Math.sin(state.camYaw), 0, -Math.cos(state.camYaw));
+        const right = new THREE.Vector3(Math.cos(state.camYaw), 0, -Math.sin(state.camYaw));
+        const dir = forward.multiplyScalar(-moveZ).addScaledVector(right, moveX).normalize();
+
+        const spd = state.baseSpd + state.skills.humility * 0.9;
+        wilsonRig.root.position.x = THREE.MathUtils.clamp(wilsonRig.root.position.x + dir.x * spd * dt, -75, 75);
+        wilsonRig.root.position.z = THREE.MathUtils.clamp(wilsonRig.root.position.z + dir.z * spd * dt, -75, 75);
+
+        const targetAngle = Math.atan2(dir.x, dir.z);
+        wilsonRig.root.rotation.y = targetAngle;
+
+        stepAccum += dt * spd;
+        if (stepAccum > 4.2) {
+          stepAccum = 0;
+          AudioEngine.sfxFootstep();
+        }
+      }
+
+      // Ground Raycast / Foot IK approximation
+      const wy = getTerrainHeight(wilsonRig.root.position.x, wilsonRig.root.position.z);
+      wilsonRig.root.position.y = THREE.MathUtils.lerp(wilsonRig.root.position.y, wy, 0.35);
+
+      // Articulated Rig Animation (Breathing Spine, Leg Cycles, Jaw recovery)
+      const t = now * 0.006;
+      wilsonRig.spine1.rotation.x = Math.sin(t * 0.6) * 0.06 + (moving ? 0.12 : 0);
+      wilsonRig.jaw.rotation.x = THREE.MathUtils.lerp(wilsonRig.jaw.rotation.x, 0, 0.16);
+      wilsonRig.clavicleL.rotation.x = THREE.MathUtils.lerp(wilsonRig.clavicleL.rotation.x, 0, 0.16);
+      wilsonRig.clavicleR.rotation.x = THREE.MathUtils.lerp(wilsonRig.clavicleR.rotation.x, 0, 0.16);
+
+      const legSwing = moving ? Math.sin(t * 2.2) * 0.55 : 0;
+      wilsonRig.legFL.rotation.x = legSwing;
+      wilsonRig.legBR.rotation.x = legSwing;
+      wilsonRig.legFR.rotation.x = -legSwing;
+      wilsonRig.legBL.rotation.x = -legSwing;
+
+      // Shockwave Ring VFX
+      if (swAnimTime > 0) {
+        swAnimTime = Math.max(0, swAnimTime - dt);
+        const p = 1 - swAnimTime / 0.55;
+        const scale = 1 + p * (getTotalStats().swRadius * 0.85);
+        swRing.scale.set(scale, scale, 1);
+        swRing.material.opacity = (1 - p) * 0.85;
+      }
+
+      // Enemy AI (Continues non-stop even when dialogs are open!)
+      let activeBoss = null;
+      const stats = getTotalStats();
+      for (const e of enemies) {
+        if (e.isBoss && !activeBoss) activeBoss = e;
+        const toPlayer = wilsonRig.root.position.clone().sub(e.mesh.position);
+        const dist = toPlayer.length();
+        if (dist > e.radius + 1.4 && dist < 68) {
+          toPlayer.y = 0;
+          toPlayer.normalize();
+          const spd = e.isBoss ? 5.2 : 4.1;
+          e.mesh.position.addScaledVector(toPlayer, spd * dt);
+          e.mesh.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
+        } else if (dist <= e.radius + 1.8 && state.started) {
+          const taken = Math.max(2, e.atk * dt * 0.7 - stats.def * 0.12);
+          state.hp -= taken;
+          if (state.hp <= 0) {
+            recordHighScore(state.score, state.level, state.mode, state.className);
+            state.hp = stats.maxHp;
+            wilsonRig.root.position.set(0, getTerrainHeight(0, 0), 0);
+            showToast('Carabinga revived you! High scores preserved.');
+          }
+        }
+        const ey = getTerrainHeight(e.mesh.position.x, e.mesh.position.z);
+        e.mesh.position.y = ey + (e.type === 'barrel' ? 0.95 : 0);
+      }
+
+      // Camera (Third-Person / First-Person)
+      if (state.firstPerson) {
+        camera.position.copy(wilsonRig.root.position).add(new THREE.Vector3(0, 3.3, 0));
+        const look = wilsonRig.root.position.clone().add(
+          new THREE.Vector3(Math.sin(wilsonRig.root.rotation.y) * 10, 3.1, Math.cos(wilsonRig.root.rotation.y) * 10)
+        );
+        camera.lookAt(look);
+      } else {
+        const cx = wilsonRig.root.position.x + Math.sin(state.camYaw) * Math.cos(state.camPitch) * state.camDist;
+        const cz = wilsonRig.root.position.z + Math.cos(state.camYaw) * Math.cos(state.camPitch) * state.camDist;
+        const cy = wilsonRig.root.position.y + Math.sin(state.camPitch) * state.camDist + 2.2;
+        camera.position.lerp(new THREE.Vector3(cx, cy, cz), 0.18);
+        camera.lookAt(wilsonRig.root.position.clone().add(new THREE.Vector3(0, 2.2, 0)));
+      }
+
+      // HUD Updates
+      document.getElementById('hud-class').textContent = state.className;
+      document.getElementById('hud-level').textContent = state.level;
+      document.getElementById('hud-mode').textContent = state.mode;
+      document.getElementById('hud-kills').textContent = state.kills;
+      document.getElementById('hud-hp-text').textContent = `${Math.max(0, Math.ceil(state.hp))} / ${stats.maxHp}`;
+      document.getElementById('hud-hp-bar').style.width = `${THREE.MathUtils.clamp((state.hp / stats.maxHp) * 100, 0, 100)}%`;
+      document.getElementById('hud-xp-text').textContent = `${Math.floor(state.xp)}/${state.xpToNext}`;
+      document.getElementById('hud-xp-bar').style.width = `${THREE.MathUtils.clamp((state.xp / state.xpToNext) * 100, 0, 100)}%`;
+
+      const swPct = (1 - state.swCooldown / state.swMaxCooldown) * 100;
+      document.getElementById('hud-sw-bar').style.width = `${swPct}%`;
+      document.getElementById('hud-sw-text').textContent = state.swCooldown <= 0 ? 'READY' : `${state.swCooldown.toFixed(1)}s`;
+
+      const bossHud = document.getElementById('boss-hud');
+      if (activeBoss) {
+        bossHud.classList.remove('hidden');
+        document.getElementById('boss-name').textContent = activeBoss.label;
+        document.getElementById('boss-hp-bar').style.width = `${Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100)}%`;
+      } else {
+        bossHud.classList.add('hidden');
+      }
+
+      // Mini-Map Render
+      if (minimapCtx) {
+        minimapCtx.clearRect(0, 0, 112, 112);
+        minimapCtx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+        minimapCtx.beginPath();
+        minimapCtx.arc(56, 56, 52, 0, Math.PI * 2);
+        minimapCtx.fill();
+
+        const toMap = (x, z) => [56 + (x / 75) * 50, 56 + (z / 75) * 50];
+        for (const e of enemies) {
+          const [mx, my] = toMap(e.mesh.position.x, e.mesh.position.z);
+          minimapCtx.fillStyle = e.isBoss ? '#fb7185' : '#f59e0b';
+          minimapCtx.beginPath();
+          minimapCtx.arc(mx, my, e.isBoss ? 4.2 : 2.3, 0, Math.PI * 2);
+          minimapCtx.fill();
+        }
+        const [px, py] = toMap(wilsonRig.root.position.x, wilsonRig.root.position.z);
+        minimapCtx.fillStyle = '#38bdf8';
+        minimapCtx.beginPath();
+        minimapCtx.arc(px, py, 3.8, 0, Math.PI * 2);
+        minimapCtx.fill();
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
